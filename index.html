@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Peppa Fairy Jump</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+
+<style>
+body{
+    margin:0;
+    height:100vh;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    background:linear-gradient(#87CEEB,#E6F8FF);
+    font-family:"Comic Sans MS",cursive;
+    touch-action:none;
+}
+.wrapper{position:relative;}
+canvas{
+    background:linear-gradient(#9BE2FE,#E0F7FF);
+    border-radius:24px;
+    box-shadow:0 25px 50px rgba(0,0,0,.35);
+}
+#score{
+    position:absolute;
+    top:-50px;
+    left:50%;
+    transform:translateX(-50%);
+    background:#FFB6C1;
+    padding:8px 28px;
+    border-radius:999px;
+    border:4px solid #FF69B4;
+    font-size:20px;
+}
+.menu{
+    position:absolute;
+    inset:0;
+    background:rgba(255,255,255,.9);
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+}
+.menu h1{font-size:38px;color:#FF69B4;}
+.menu button{
+    margin-top:20px;
+    padding:12px 32px;
+    border:none;
+    border-radius:999px;
+    font-size:18px;
+    background:#FFB6C1;
+}
+.hint{font-size:14px;margin-top:10px;color:#555;}
+</style>
+</head>
+
+<body>
+<div class="wrapper">
+    <div id="score">Score: 0</div>
+    <canvas id="game" width="420" height="560"></canvas>
+
+    <div id="startMenu" class="menu">
+        <h1>Peppa Fairy Jump</h1>
+        <button onclick="startGame()">Play</button>
+        <div class="hint">Tap left / right to move</div>
+    </div>
+
+    <div id="gameOverMenu" class="menu" style="display:none">
+        <h1>Game Over</h1>
+        <button onclick="resetGame()">Restart</button>
+    </div>
+</div>
+
+<audio id="bgm" src="peppa-pig-positive-kids-music-298856.mp3" loop></audio>
+
+<script>
+/* ================= SETUP ================= */
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const W=canvas.width,H=canvas.height;
+
+let playing=false;
+let score=0;
+let cameraY=0;
+const gravity=0.4;
+
+/* ================= ASSETS ================= */
+const peppa=new Image();
+peppa.src="original-removebg-preview.png";
+
+/* ================= PLAYER ================= */
+const player={
+    x:W/2-35,
+    y:H/2,
+    w:70,
+    h:90,
+    vx:0,
+    vy:-14,
+    speed:5
+};
+
+/* ================= EFFECTS ================= */
+let particles=[];
+function sparkle(x,y){
+    for(let i=0;i<12;i++){
+        particles.push({
+            x,y,
+            vx:(Math.random()-0.5)*3,
+            vy:(Math.random()-1.5)*3,
+            life:30
+        });
+    }
+}
+
+/* ================= PLATFORMS ================= */
+const GAP=70;
+const NORMAL=0,MOVING=1,BREAK=2;
+let platforms=[];
+
+function spawnPlatform(y){
+    const type=Math.random()<0.15?BREAK:
+               Math.random()<0.3?MOVING:NORMAL;
+    platforms.push({
+        x:Math.random()*(W-90),
+        y,
+        w:90,h:14,
+        type,
+        vx:type===MOVING?1.2:0,
+        broken:false
+    });
+}
+function initPlatforms(){
+    platforms=[];
+    for(let i=0;i<10;i++) spawnPlatform(H-i*GAP);
+}
+
+/* ================= INPUT (PC + MOBILE) ================= */
+let left=false,right=false;
+addEventListener("keydown",e=>{
+    if(e.key==="ArrowLeft") left=true;
+    if(e.key==="ArrowRight") right=true;
+});
+addEventListener("keyup",e=>{
+    if(e.key==="ArrowLeft") left=false;
+    if(e.key==="ArrowRight") right=false;
+});
+canvas.addEventListener("touchstart",e=>{
+    const x=e.touches[0].clientX;
+    left = x < window.innerWidth/2;
+    right = !left;
+});
+canvas.addEventListener("touchend",()=>{
+    left=false; right=false;
+});
+
+/* ================= GAME LOOP ================= */
+let wingPhase=0;
+function update(){
+    if(!playing) return;
+    ctx.clearRect(0,0,W,H);
+
+    player.vx = left?-player.speed:right?player.speed:player.vx*0.85;
+    player.x += player.vx;
+
+    if(player.x>W) player.x=-player.w;
+    if(player.x<-player.w) player.x=W;
+
+    player.vy += gravity;
+    player.y += player.vy;
+
+    if(player.y < H/2){
+        cameraY += (H/2-player.y);
+        score++;
+        player.y = H/2;
+        document.getElementById("score").innerText="Score: "+score;
+    }
+
+    platforms.forEach(p=>{
+        if(p.type===MOVING){
+            p.x+=p.vx;
+            if(p.x<0||p.x+p.w>W) p.vx*=-1;
+        }
+        const py=p.y+cameraY;
+        if(!p.broken){
+            ctx.fillStyle=p.type===BREAK?"#F4A261":
+                          p.type===MOVING?"#4FC3F7":"#6BCF9B";
+            ctx.beginPath();
+            ctx.roundRect(p.x,py,p.w,p.h,10);
+            ctx.fill();
+        }
+        if(!p.broken && player.vy>0 &&
+           player.x+20<p.x+p.w &&
+           player.x+player.w-20>p.x &&
+           player.y+player.h>py &&
+           player.y+player.h<py+p.h){
+            if(p.type===BREAK) p.broken=true;
+            else{
+                player.vy=-14;
+                sparkle(player.x+player.w/2,player.y+player.h);
+            }
+        }
+    });
+
+    platforms=platforms.filter(p=>p.y+cameraY<H+80);
+    while(platforms.length<12){
+        spawnPlatform(Math.min(...platforms.map(p=>p.y))-GAP);
+    }
+
+    /* ===== PARTICLES ===== */
+    particles.forEach(p=>{
+        p.x+=p.vx; p.y+=p.vy; p.life--;
+        ctx.fillStyle=`rgba(255,215,0,${p.life/30})`;
+        ctx.beginPath();
+        ctx.arc(p.x,p.y,3,0,Math.PI*2);
+        ctx.fill();
+    });
+    particles=particles.filter(p=>p.life>0);
+
+    /* ===== WING ANIMATION ===== */
+    wingPhase+=0.2*Math.abs(player.vy);
+    ctx.save();
+    ctx.translate(player.x+player.w/2,player.y+player.h/2);
+    ctx.rotate(Math.sin(wingPhase)*0.05);
+    ctx.drawImage(peppa,-player.w/2,-player.h/2,player.w,player.h);
+    ctx.restore();
+
+    if(player.y-cameraY>H+100){
+        playing=false;
+        document.getElementById("bgm").pause();
+        document.getElementById("gameOverMenu").style.display="flex";
+    }
+
+    requestAnimationFrame(update);
+}
+
+/* ================= FLOW ================= */
+function startGame(){
+    document.getElementById("startMenu").style.display="none";
+    document.getElementById("bgm").play();
+    resetGame();
+}
+function resetGame(){
+    score=0;
+    cameraY=0;
+    player.x=W/2-35;
+    player.y=H/2;
+    player.vy=-14;
+    initPlatforms();
+    document.getElementById("score").innerText="Score: 0";
+    document.getElementById("gameOverMenu").style.display="none";
+    playing=true;
+    update();
+}
+</script>
+</body>
+</html>
